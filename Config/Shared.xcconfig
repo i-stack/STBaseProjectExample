@@ -1,0 +1,4 @@
+// 多环境共享的非敏感构建设置
+IPHONEOS_DEPLOYMENT_TARGET = 16.6
+SWIFT_VERSION = 5.0
+SLASH = /

@@ -17,7 +17,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         STDeviceAdapter.shared.configureNavigationBar(contentHeight: 50)
         STDeviceAdapter.shared.configure(designSize: CGSize(width: 375, height: 812))
         Bundle.st_setCustomLanguage("zh-Hans")
-        self.configureLogging()
+        let context = STBootstrapContext()
+        Task { try? await STBootstrap().start(context: context) }
+        self.configureLogging(with: context.configuration ?? .fallback)
+#if DEBUG
+        let configured = context.configuration != nil
+        STPersistentLog("STBaseProject 接入配置状态：\(configured ? "已安装" : "未安装，使用 fallback")", level: .debug, metadata: [
+            "purpose": "onboarding"
+        ])
+#endif
         self.configureHUD()
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = AppDelegate.makeRootNavigationController()
@@ -26,9 +34,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    private func configureLogging() {
+    private func configureLogging(with configuration: STAppConfiguration) {
         STLogManager.bootstrap(.init(
-            minimumLevel: .debug,
+            minimumLevel: Self.logLevel(for: configuration.minimumLogLevel),
             persistDefaultLogs: false,
             maxFileSize: 2 * 1024 * 1024,
             maxArchivedFiles: 5,
@@ -37,8 +45,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             cloudBatchSize: 20
         ))
 
+        var httpLog = STHTTPLogConfig.default
+        httpLog.redactedHeaders = ["Authorization"]
+        STHTTPSession.shared.logging = configuration.httpLogEnabled ? httpLog : .off
+
         STPersistentLog("日志系统已完成启动", level: .info, metadata: [
-            "environment": "example",
+            "environment": configuration.environment.rawValue,
+            "endpointCount": String(configuration.endpoints.count),
             "cloudUpload": "disabled"
         ])
 
@@ -48,6 +61,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         //     headers: ["Authorization": "Bearer <token>"]
         // )
         // STLogManager.setCloudTransport(transport)
+    }
+
+    private static func logLevel(for level: STAppLogLevel) -> STLogLevel {
+        switch level {
+        case .debug: return .debug
+        case .info: return .info
+        case .warning: return .warning
+        case .error: return .error
+        case .fatal: return .fatal
+        }
     }
     
     private func configureHUD() {

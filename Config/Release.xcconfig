@@ -1,0 +1,10 @@
+#include "Shared.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.marsaidata.wwww
+ST_ENVIRONMENT_NAME = Release
+ST_API_BASE_URL = https:$(SLASH)$(SLASH)api.example.com
+ST_API_KEY = release-placeholder-key
+ST_ALLOW_RUNTIME_ENV_OVERRIDE = 0
+
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) ST_ENV_RELEASE=1
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) ST_ENV_RELEASE

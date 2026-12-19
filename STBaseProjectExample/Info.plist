@@ -21,5 +21,13 @@
 			</array>
 		</dict>
 	</dict>
+	<key>STEnvironment</key>
+	<string>$(ST_ENVIRONMENT_NAME)</string>
+	<key>STAPIBaseURL</key>
+	<string>$(ST_API_BASE_URL)</string>
+	<key>STAPIKey</key>
+	<string>$(ST_API_KEY)</string>
+	<key>STAllowRuntimeEnvOverride</key>
+	<string>$(ST_ALLOW_RUNTIME_ENV_OVERRIDE)</string>
 </dict>
 </plist>
