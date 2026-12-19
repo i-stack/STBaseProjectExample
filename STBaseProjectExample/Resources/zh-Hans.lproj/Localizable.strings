@@ -1,3 +1,6 @@
 /* 导航栏按钮无障碍兜底文案 */
 "st_nav_back" = "返回";
 "st_nav_more" = "更多";
+
+/* 骨架示例：本地化页面文案 */
+"skeleton.localization.sample" = "当前语言：简体中文";

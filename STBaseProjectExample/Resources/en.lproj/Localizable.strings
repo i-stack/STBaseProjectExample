@@ -1,3 +1,6 @@
 /* Navigation bar button accessibility fallback labels */
 "st_nav_back" = "Back";
 "st_nav_more" = "More";
+
+/* Skeleton demo: localization page text */
+"skeleton.localization.sample" = "Current language: English";

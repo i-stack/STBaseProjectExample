@@ -8,129 +8,71 @@
 import UIKit
 import STBaseProject
 
+/// 演示：继承 `STAppDelegate` 接入骨架启动链路。
+///
+/// 启动顺序：
+/// 1. `init`：宿主组装 `STAppConfiguration` → 通过 `bootstrapContext` 注入骨架 → 注册 `STModule`；
+/// 2. `didFinishLaunching`：完成 UI / 本地化等启动配置，再回调 `super` 触发 `bootstrap.start()`；
+/// 3. `STBootstrap` 按 `priority` 升序启动模块（日志 → 服务 → 路由）。
 @UIApplicationMain
-class AppDelegate: UIResponder, UIApplicationDelegate {
+final class AppDelegate: STAppDelegate {
 
-    var window: UIWindow?
+    override init() {
+        super.init()
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        STDeviceAdapter.shared.configureNavigationBar(contentHeight: 50)
-        STDeviceAdapter.shared.configure(designSize: CGSize(width: 375, height: 812))
-        Bundle.st_setCustomLanguage("zh-Hans")
-        let context = STBootstrapContext()
-        Task { try? await STBootstrap().start(context: context) }
-        self.configureLogging(with: context.configuration ?? .fallback)
-#if DEBUG
-        let configured = context.configuration != nil
-        STPersistentLog("STBaseProject 接入配置状态：\(configured ? "已安装" : "未安装，使用 fallback")", level: .debug, metadata: [
-            "purpose": "onboarding"
-        ])
-#endif
-        self.configureHUD()
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = AppDelegate.makeRootNavigationController()
-        self.window = window
-        window.makeKeyAndVisible()
-        return true
-    }
+        // 1) 宿主决定配置值，启动快照通过上下文注入骨架
+        let configuration = AppEnvironment.configuration
+        self.bootstrapContext = STBootstrapContext(configuration: configuration)
 
-    private func configureLogging(with configuration: STAppConfiguration) {
-        STLogManager.bootstrap(.init(
-            minimumLevel: Self.logLevel(for: configuration.minimumLogLevel),
-            persistDefaultLogs: false,
-            maxFileSize: 2 * 1024 * 1024,
-            maxArchivedFiles: 5,
-            retainedLogCountForDisplay: 1500,
-            cloudTransport: nil,
-            cloudBatchSize: 20
-        ))
+        // 2) 注册启动模块（重复标识会抛 STBootstrapError.duplicateModule）
+        do {
+            try self.bootstrap.register(
+                AppLoggingModule(environmentName: AppEnvironment.environmentName)
+            )
+            try self.bootstrap.register(
+                AppServicesModule(
+                    environmentName: AppEnvironment.environmentName,
+                    configuration: configuration
+                )
+            )
+            try self.bootstrap.register(AppRouteModule())
+        } catch {
+            STLog("启动模块注册失败：\(error.localizedDescription)", level: .error)
+        }
 
-        var httpLog = STHTTPLogConfig.default
-        httpLog.redactedHeaders = ["Authorization"]
-        STHTTPSession.shared.logging = configuration.httpLogEnabled ? httpLog : .off
-
-        STPersistentLog("日志系统已完成启动", level: .info, metadata: [
-            "environment": configuration.environment.rawValue,
-            "endpointCount": String(configuration.endpoints.count),
-            "cloudUpload": "disabled"
-        ])
-
-        // 需要接入云端上传时，替换为你们自己的接口地址或 requestBuilder。
-        // let transport = STURLSessionLogCloudTransport(
-        //     endpoint: URL(string: "https://example.com/api/logs")!,
-        //     headers: ["Authorization": "Bearer <token>"]
-        // )
-        // STLogManager.setCloudTransport(transport)
-    }
-
-    private static func logLevel(for level: STAppLogLevel) -> STLogLevel {
-        switch level {
-        case .debug: return .debug
-        case .info: return .info
-        case .warning: return .warning
-        case .error: return .error
-        case .fatal: return .fatal
+        // 3) 启动失败时的统一兜底（错误同时保存在 bootstrapError）
+        self.bootstrapErrorHandler = { error in
+            STLog("STBootstrap 启动失败：\(error.localizedDescription)", level: .error)
         }
     }
-    
+
+    override func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+    ) -> Bool {
+        // 设计基准尺寸与导航栏高度通过 STBaseConfig 统一配置
+        STBaseConfig.shared.configureInterface(
+            designSize: CGSize(width: 375, height: 812),
+            navigationBarContentHeight: 50
+        )
+        STBaseConfig.shared.configureAppearance(mode: .system)
+
+        // 完成本地化管理器初始化，并恢复上次选择的语言（无记录时跟随系统）
+        Bundle.st_configureLocalization()
+
+        self.configureHUD()
+
+        // super 内部会分发 didFinishLaunching 观察者并触发 bootstrap.start()
+        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
     private func configureHUD() {
         STHUD.sharedHUD.defaultIconPosition = .left
         var theme = STHUDTheme()
-//        theme.cornerRadius = 12
-//        theme.shadow = .enabled
-//        theme.backgroundColor = UIColor.black.withAlphaComponent(0.7)//UIColor.color(hex: "#141415").withAlphaComponent(0.7)
         theme.textColor = UIColor.white
         theme.detailTextColor = UIColor.white.withAlphaComponent(0.7)
         theme.labelFont = UIFont.st_preferredFont(ofSize: 16, forTextStyle: .headline, weight: .semibold)
         theme.detailLabelFont = UIFont.st_preferredFont(ofSize: 16, forTextStyle: .subheadline)
-//        theme.iconSize = CGSize(width: 18, height: 18)
-//        theme.successIconName = "toastsu"
-//        theme.successColor = UIColor.white
-//        theme.errorColor = UIColor.white
-//        theme.warningColor = UIColor.white
         STHUD.sharedHUD.applyTheme(theme)
-    }
-
-    static func makeRootNavigationController() -> UINavigationController {
-        let rootViewController = ViewController(nibName: "ViewController", bundle: nil)
-        return UINavigationController(rootViewController: rootViewController)
-    }
-
-    @available(iOS 13.0, *)
-    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let configuration = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = SceneDelegate.self
-        return configuration
-    }
-
-    @available(iOS 13.0, *)
-    func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
-        // No-op for now
-    }
-
-    func applicationWillResignActive(_ application: UIApplication) {
-        // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
-        // Use this method to pause ongoing tasks, disable timers, and throttle down OpenGL ES frame rates. Games should use this method to pause the game.
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        // Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later.
-        // If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
-    }
-
-    func applicationWillEnterForeground(_ application: UIApplication) {
-        // Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
-    }
-
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-    }
-
-    func applicationWillTerminate(_ application: UIApplication) {
-        // Called when the application is about to terminate. Save data if appropriate. See also applicationDidEnterBackground:.
-    }
-
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        
     }
 }
